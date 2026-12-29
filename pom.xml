@@ -64,7 +64,13 @@
     </dependencies>
 
     <build>
+        <finalName>heygen-service</finalName>
         <plugins>
+            <!-- Packs one runnable jar for the Docker image; leaves devtools out -->
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+            </plugin>
             <plugin>
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-compiler-plugin</artifactId>

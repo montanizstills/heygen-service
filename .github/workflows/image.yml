@@ -1,0 +1,91 @@
+# Unit tests and the Docker image (SWM-145, SWM-147). Every pull request builds
+# the image on both CPU types (the Oracle VM is arm64, CI is amd64), starts it
+# and checks it is healthy, runs as a non-root user and holds no secrets.
+#
+# Then it is published to GHCR, which starWithMe's CI and staging pull from:
+#   push to dev      -> latest and sha-<commit>
+#   pull request     -> pr-<number>, so starWithMe can test the stack before the merge
+# Pull requests from forks build and test only; their token can't publish.
+name: image
+
+on:
+  pull_request:
+    branches: [dev]
+  push:
+    branches: [dev]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: image-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+env:
+  IMAGE: ghcr.io/montanizstills/heygen-service
+
+jobs:
+  unit:
+    name: "PR Regression: Unit"
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+      # No HEYGEN_API_KEY here, so the tests that call HeyGen are skipped and nothing spends credits
+      - run: mvn -B -ntp test
+
+  image:
+    name: "PR Regression: Image (${{ matrix.arch }})"
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      # A decoy: if .dockerignore stops working, the secret check below finds it
+      - run: echo 'HEYGEN_API_KEY=decoy-not-a-real-key' > .env
+      - run: docker build -t heygen-service .
+      - run: scripts/check-image.sh heygen-service
+
+  publish:
+    needs: [unit, image]
+    if: github.event_name == 'push' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Work out the tags
+        id: tags
+        env:
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ -n "$PR" ]; then tags="$IMAGE:pr-$PR"; else tags="$IMAGE:latest,$IMAGE:sha-${GITHUB_SHA::12}"; fi
+          echo "tags=$tags" >> "$GITHUB_OUTPUT"
+      # One tag for both CPU types. The final stage runs no commands, so arm64 needs no emulation.
+      - uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.tags.outputs.tags }}
+          labels: org.opencontainers.image.source=https://github.com/${{ github.repository }}
