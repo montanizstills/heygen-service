@@ -32,8 +32,9 @@ The service has no real database (SWM-147). `ImageGenerationDTO` rows go to an i
 It gets Postgres when the first feature lands that must remember something between requests, whichever comes first:
 
 - **Video jobs** (SWM-58, SWM-64): HeyGen calls back minutes later, so the service must know which note asked, and must not pay twice for a retry.
-- **Video link refresh** (SWM-220): HeyGen's links expire after 7 days, so video ids are kept and links refreshed.
 - **LiveAvatar minutes per student** (SWM-265): caps and the billing record must survive restarts.
+
+Expiring HeyGen links are not on this list: since 2026-12-28 the pipeline copies each video to our own storage and records the permanent link in the course's `media.lock.yml` (SWM-220).
 
 It will then use its own database and user in the starWithMe stack's Postgres, never Canvas's, so the stack's backup covers it. Until then `StatelessTest` fails if a persistent database is configured or its driver is added.
 

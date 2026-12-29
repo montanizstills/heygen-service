@@ -13,7 +13,7 @@ import java.util.stream.Collectors;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-// SWM-147: the service stays stateless until a trigger card (SWM-58, 64, 220 or 265) needs storage.
+// SWM-147: the service stays stateless until a trigger card (SWM-58, 64 or 265) needs storage.
 // That card changes this test and the README's storage section together with the database it adds.
 @SpringBootTest
 public class StatelessTest {
