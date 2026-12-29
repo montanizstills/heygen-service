@@ -1,0 +1,37 @@
+# Every pull request: the Postman collection against heygen-service on a mock
+# HeyGen (SWM-193). No secrets, no credits, and nothing calls HeyGen.
+# No branch or path filters: a required check that is skipped stays pending.
+name: "PR Regression: Postman offline"
+
+on:
+  pull_request:
+  push:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  offline:
+    name: "PR Regression: Postman offline"
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: maven
+
+      - name: Shell script lint
+        run: shellcheck postman/run.sh
+
+      - name: Unit tests
+        run: mvn -q -B test
+
+      # Fails when any request in the folder fails, when the mock was sent
+      # anything but the expected calls, or when a key shows up in the output
+      - name: Postman collection on a mock HeyGen
+        run: postman/run.sh offline

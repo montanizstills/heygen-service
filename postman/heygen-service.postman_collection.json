@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "heygen-service",
-    "description": "Tests for heygen-service and the HeyGen v3 calls it makes.\n\nHeyGen v3 validates request bodies before it checks credits, so the create requests pass when HeyGen accepts the body (200/202) or accepts it but refuses for credits (402). A 400 means our request shape is wrong.\n\nSet `heygenApiKey` in the environment (never commit it). The `heygen-service` folder needs the app running at `serviceUrl` with HEYGEN_API_KEY set.",
+    "description": "Tests for heygen-service and the HeyGen v3 calls it makes (SWM-191).\n\n- `Offline: service on a mock HeyGen`: every pull request. No key, no credits.\n- `Live: free checks`: weekly or by hand, with a real key. No credits.\n- `Live: create calls (spend credits)`: only when you ask for it.\n\nRun them with `postman/run.sh`; see the README.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -16,7 +16,264 @@
   ],
   "item": [
     {
-      "name": "HeyGen v3",
+      "name": "Offline: service on a mock HeyGen",
+      "description": "Runs on every pull request. The service must be started with HEYGEN_BASE_URL pointing at postman/mock-heygen.py (`postman/run.sh offline` does it all). Never reaches HeyGen.",
+      "item": [
+        {
+          "name": "Mock: clear the call log",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{mockUrl}}/__mock/calls",
+              "host": [
+                "{{mockUrl}}"
+              ],
+              "path": [
+                "__mock",
+                "calls"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('mock HeyGen is up and its call log is empty', () => {",
+                  "    pm.response.to.have.status(200);",
+                  "    pm.expect(pm.response.json().calls).to.eql([]);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create image: avatar saved",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{serviceUrl}}/create-image",
+              "host": [
+                "{{serviceUrl}}"
+              ],
+              "path": [
+                "create-image"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const record = pm.response.json();",
+                  "pm.test('saved record has an id', () => pm.expect(record.id).to.be.a('number'));",
+                  "pm.test('record holds the look and group ids HeyGen returned', () => {",
+                  "    pm.expect(record.avatarId).to.eql('mock-look-1');",
+                  "    pm.expect(record.avatarGroupId).to.eql('mock-group-1');",
+                  "});",
+                  "pm.test('no error is recorded', () => pm.expect(record.error).to.be.null);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock: the next HeyGen answer is 402",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{mockUrl}}/__mock/next",
+              "host": [
+                "{{mockUrl}}"
+              ],
+              "path": [
+                "__mock",
+                "next"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": 402,\n  \"code\": \"insufficient_credit\",\n  \"message\": \"Not enough credits.\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('mock will refuse the next call for credits', () => pm.response.to.have.status(200));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Create image: out of credits is recorded",
+          "request": {
+            "method": "POST",
+            "url": {
+              "raw": "{{serviceUrl}}/create-image",
+              "host": [
+                "{{serviceUrl}}"
+              ],
+              "path": [
+                "create-image"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "const record = pm.response.json();",
+                  "pm.test('no avatar id is saved', () => pm.expect(record.avatarId).to.be.null);",
+                  "pm.test('the record says why', () => pm.expect(record.error).to.eql('402 insufficient_credit: Not enough credits.'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete asset: passed through",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{serviceUrl}}/assets/mock-asset-1",
+              "host": [
+                "{{serviceUrl}}"
+              ],
+              "path": [
+                "assets",
+                "mock-asset-1"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200', () => pm.response.to.have.status(200));",
+                  "pm.test('body is HeyGen\\'s answer', () => pm.expect(pm.response.json()).to.eql({ data: { id: 'mock-asset-1' } }));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Delete unknown asset: HeyGen error passed through",
+          "request": {
+            "method": "DELETE",
+            "url": {
+              "raw": "{{serviceUrl}}/assets/postman-does-not-exist",
+              "host": [
+                "{{serviceUrl}}"
+              ],
+              "path": [
+                "assets",
+                "postman-does-not-exist"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('404 from HeyGen', () => pm.response.to.have.status(404));",
+                  "pm.test('body is HeyGen\\'s error JSON', () => pm.expect(pm.response.json().error.code).to.eql('asset_not_found'));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Mock: HeyGen got exactly the expected calls",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{mockUrl}}/__mock/calls",
+              "host": [
+                "{{mockUrl}}"
+              ],
+              "path": [
+                "__mock",
+                "calls"
+              ]
+            },
+            "auth": {
+              "type": "noauth"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.response.to.have.status(200);",
+                  "const calls = pm.response.json().calls;",
+                  "pm.test('four calls, in order, with the expected answers', () => {",
+                  "    pm.expect(calls.map(c => `${c.method} ${c.path} ${c.status}`)).to.eql([",
+                  "        'POST /avatars 200',",
+                  "        'POST /avatars 402',",
+                  "        'DELETE /assets/mock-asset-1 200',",
+                  "        'DELETE /assets/postman-does-not-exist 404'",
+                  "    ]);",
+                  "});",
+                  "pm.test('every call carried the service\\'s API key', () => pm.expect(calls.map(c => c.key)).to.eql(['ok', 'ok', 'ok', 'ok']));",
+                  "pm.test('create-image sends a v3 prompt avatar', () => {",
+                  "    const body = calls[0].body;",
+                  "    pm.expect(body).to.have.all.keys('type', 'name', 'prompt', 'aspect_ratio');",
+                  "    pm.expect(body.type).to.eql('prompt');",
+                  "    pm.expect(body.aspect_ratio).to.eql('9:16');",
+                  "    pm.expect(body.prompt).to.match(/^A senior Hispanic woman, Half Body shot/i);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Live: free checks",
+      "description": "Calls the real HeyGen v3 API with your key. GET requests only, so it spends no credits; postman/run.sh refuses to run if a non-GET request is added here.",
       "event": [
         {
           "listen": "prerequest",
@@ -178,6 +435,98 @@
           ]
         },
         {
+          "name": "Request without key: unauthorized",
+          "request": {
+            "auth": {
+              "type": "noauth"
+            },
+            "method": "GET",
+            "url": {
+              "raw": "{{heygenBaseUrl}}/users/me",
+              "host": [
+                "{{heygenBaseUrl}}"
+              ],
+              "path": [
+                "users",
+                "me"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 unauthorized', () => {",
+                  "    pm.response.to.have.status(401);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('unauthorized');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List videos with a bad limit: rejected",
+          "request": {
+            "method": "GET",
+            "url": {
+              "raw": "{{heygenBaseUrl}}/videos?limit=0",
+              "host": [
+                "{{heygenBaseUrl}}"
+              ],
+              "path": [
+                "videos"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "0"
+                }
+              ]
+            },
+            "description": "The free 400 check. HeyGen documents limit as 1 to 100."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('400 invalid_parameter', () => {",
+                  "    pm.response.to.have.status(400);",
+                  "    pm.expect(pm.response.json().error.code).to.eql('invalid_parameter');",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Live: create calls (spend credits)",
+      "description": "POST requests to the real HeyGen v3 API. Every request is skipped unless `spendCredits` is `true` in the environment. HeyGen checks the body before credits, so 402 passes too: the body was accepted. Run `Live: free checks` first, it finds the avatar and voice ids.",
+      "event": [
+        {
+          "listen": "prerequest",
+          "script": {
+            "type": "text/javascript",
+            "exec": [
+              "if (pm.environment.get('spendCredits') !== 'true') {",
+              "    console.warn('Skipped: spendCredits is not true');",
+              "    pm.execution.skipRequest();",
+              "}",
+              "if (!pm.environment.get('heygenApiKey')) {",
+              "    throw new Error('Set heygenApiKey in the environment');",
+              "}"
+            ]
+          }
+        }
+      ],
+      "item": [
+        {
           "name": "Create avatar video: body accepted",
           "request": {
             "method": "POST",
@@ -323,115 +672,6 @@
                   "    pm.response.to.have.status(400);",
                   "    pm.expect(pm.response.json().error.code).to.eql('invalid_parameter');",
                   "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Request without key: unauthorized",
-          "request": {
-            "auth": {
-              "type": "noauth"
-            },
-            "method": "GET",
-            "url": {
-              "raw": "{{heygenBaseUrl}}/users/me",
-              "host": [
-                "{{heygenBaseUrl}}"
-              ],
-              "path": [
-                "users",
-                "me"
-              ]
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('401 unauthorized', () => {",
-                  "    pm.response.to.have.status(401);",
-                  "    pm.expect(pm.response.json().error.code).to.eql('unauthorized');",
-                  "});"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "heygen-service",
-      "description": "The service's own endpoints. Start the app with HEYGEN_API_KEY set first (postman/run-tests.sh does this).",
-      "item": [
-        {
-          "name": "Create image (prompt avatar)",
-          "request": {
-            "method": "POST",
-            "url": {
-              "raw": "{{serviceUrl}}/create-image",
-              "host": [
-                "{{serviceUrl}}"
-              ],
-              "path": [
-                "create-image"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('200', () => pm.response.to.have.status(200));",
-                  "const record = pm.response.json();",
-                  "pm.test('saved record has an id', () => pm.expect(record.id).to.be.a('number'));",
-                  "pm.test('avatarId has no JSON quotes', () => pm.expect(String(record.avatarId)).to.not.include('\"'));",
-                  "pm.test('HeyGen accepted the body (avatar created, or refused only for credits)', () => {",
-                  "    if (record.error) pm.expect(record.error).to.match(/^402 insufficient_credit/);",
-                  "    else pm.expect(record.avatarId).to.be.a('string').that.is.not.empty;",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Delete unknown asset: HeyGen error passed through",
-          "request": {
-            "method": "DELETE",
-            "url": {
-              "raw": "{{serviceUrl}}/assets/postman-does-not-exist",
-              "host": [
-                "{{serviceUrl}}"
-              ],
-              "path": [
-                "assets",
-                "postman-does-not-exist"
-              ]
-            },
-            "auth": {
-              "type": "noauth"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('4xx from HeyGen, not 405 from the route', () => {",
-                  "    pm.expect(pm.response.code).to.be.within(400, 499);",
-                  "    pm.expect(pm.response.code).to.not.eql(405);",
-                  "});",
-                  "pm.test('body is HeyGen\\'s error JSON', () => pm.expect(pm.response.json()).to.have.property('error'));"
                 ]
               }
             }

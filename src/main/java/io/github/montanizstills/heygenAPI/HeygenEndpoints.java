@@ -3,7 +3,8 @@ package io.github.montanizstills.heygenAPI;
 // HeyGen v3 API. v1/v2 were retired on 2026-11-01.
 // Mapping: https://developers.heygen.com/endpoint-version-comparison.md
 public class HeygenEndpoints {
-    private final static String BASE = "https://api.heygen.com/v3";
+    // Override only for tests, e.g. postman/mock-heygen.py: the API key is sent to this address.
+    private final static String BASE = baseUrl(System.getenv("HEYGEN_BASE_URL"));
 
     public final static String USER_DATA = BASE + "/users/me";
 
@@ -20,4 +21,8 @@ public class HeygenEndpoints {
     public final static String CREATE_VIDEO_FROM_TEMPLATE = BASE + "/templates/{template_id}";
 
     public final static String LIST_VOICES = BASE + "/voices";
+
+    static String baseUrl(String override) {
+        return override == null || override.isBlank() ? "https://api.heygen.com/v3" : override.strip().replaceAll("/+$", "");
+    }
 }
