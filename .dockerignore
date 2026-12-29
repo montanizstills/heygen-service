@@ -1,0 +1,6 @@
+# Only what the build needs goes to Docker, so .env and git history can't end up in an image
+*
+!pom.xml
+!src
+**/.env*
+**/src/main/resources
